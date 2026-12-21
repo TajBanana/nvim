@@ -49,6 +49,67 @@ return {
     },
     {
         "vim-test/vim-test",
+        -- vim-test's Gradle runners find a module from the nearest build.gradle.
+        -- Builds that configure every module from ONE root build.gradle (Apache
+        -- Kafka) got a bare `./gradlew test --tests X`: it ran in every
+        -- subproject, and each one without the test failed with "No tests found
+        -- for given includes" before the real module ran (2026-12-01). Scope
+        -- single-test / single-file runs to the file's module instead:
+        -- <module>/src/... -> `:<module>:test`. Builds with per-module build
+        -- files already get vim-test's own `-p <module>`, single-project builds
+        -- have no module, and TestSuite stays whole: all pass through unchanged.
+        -- Set in init, so it exists before the first key press loads vim-test.
+        -- Regression checks: scripts/tests/vim_test_gradle_module.lua.
+        init = function()
+            vim.g["test#custom_transformations"] = {
+                gradle_module = function(cmd)
+                    if not cmd:match("^%S*gradlew? test ") or not cmd:find(" %-%-tests ") or cmd:find(" %-p ") then
+                        return cmd
+                    end
+                    -- The file vim-test built the command for: TestLast, or a
+                    -- run from a non-test buffer, reuses the last position
+                    -- (cwd-relative), not the current buffer.
+                    local pos = vim.g["test#last_position"]
+                    local file = type(pos) == "table" and pos.file or vim.fn.expand("%")
+                    file = vim.fn.fnamemodify(file, ":p")
+                    -- Symlinks resolved on both sides: getcwd() returns the real
+                    -- path, a buffer name keeps the link (/var vs /private/var).
+                    file = vim.fs.normalize(vim.uv.fs_realpath(file) or file)
+                    local cwd = vim.fn.getcwd()
+                    cwd = vim.fs.normalize(vim.uv.fs_realpath(cwd) or cwd)
+                    local markers = { "settings.gradle", "settings.gradle.kts" }
+                    local root = vim.fs.root(file, markers)
+                    -- ./gradlew runs the build enclosing the cwd; a nested or
+                    -- included build is a different one.
+                    if not root or vim.fs.root(cwd, markers) ~= root then
+                        return cmd
+                    end
+                    -- The FIRST src/ below the root: a package directory named
+                    -- `src` must not win. No match = a root-project test.
+                    local module = file:sub(#root + 2):match("^(.-)/src/")
+                    if not module then
+                        return cmd
+                    end
+                    -- Project paths mirror directories only while settings
+                    -- never relocates a project.
+                    for _, name in ipairs(markers) do
+                        local f = io.open(root .. "/" .. name)
+                        if f then
+                            local text = f:read("*a")
+                            f:close()
+                            if text:find("projectDir") then
+                                return cmd
+                            end
+                        end
+                    end
+                    local path = ":" .. module:gsub("/", ":")
+                    return (cmd:gsub("^(%S*gradlew?) test ", function(exe)
+                        return exe .. " " .. path .. ":test "
+                    end, 1))
+                end,
+            }
+            vim.g["test#transformation"] = "gradle_module"
+        end,
         keys = {
             { "<leader>tt", "<cmd>TestNearest -strategy=neovim<cr>", silent = true, desc = "Test nearest" },
             { "<leader>tf", "<cmd>TestFile -strategy=neovim<cr>", silent = true, desc = "Test file" },
