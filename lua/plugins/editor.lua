@@ -7,7 +7,19 @@ return {
         "kylechui/nvim-surround",
         version = "*",
         event = { "BufReadPre", "BufNewFile" },
-        opts = {},
+        -- By default the OPENING bracket pads with spaces (ysiw( -> `( word )`)
+        -- and only the closing one does not. Make both add a tight pair, so
+        -- ysiw( / cs"( / S( give `(word)`. Only `add` is overridden: the
+        -- defaults are deep-merged, so find/delete keep working (and ds( still
+        -- trims padding that is already there).
+        opts = {
+            surrounds = {
+                ["("] = { add = { "(", ")" } },
+                ["["] = { add = { "[", "]" } },
+                ["{"] = { add = { "{", "}" } },
+                ["<"] = { add = { "<", ">" } },
+            },
+        },
     },
     -- Commenting uses Neovim's built-in gc/gcc/gc{motion} (0.10+), which is
     -- treesitter-aware for embedded languages. Comment.nvim was dropped: its only
