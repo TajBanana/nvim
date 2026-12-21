@@ -19,7 +19,10 @@ return {
         -- dir); on each expiry, drop in the new build and repoint the symlink --
         -- no config change. kotlin.nvim probes $MASON first and only falls back to
         -- KOTLIN_LSP_DIR, so this stays a no-op on any machine that still installs
-        -- kotlin-lsp through Mason.
+        -- kotlin-lsp through Mason -- and a Mason copy installed next to the
+        -- self-managed build silently wins (an expired one crashed on every start
+        -- until 2026-11-17 while :KotlinLspUpdate said "already current"). Hence
+        -- warn_if_shadowed below, and :KotlinLspUpdate offers to uninstall it.
         --
         -- KOTLIN_LSP_DIR is the `current` SYMLINK path (not the build it
         -- resolves to), so every launch -- in this and every other Neovim --
@@ -38,6 +41,7 @@ return {
         -- (kotlin_update.point_at_current is called again after an update, so a
         -- first install -- no `current` yet at load -- attaches without a restart.)
         require("tajbanana.kotlin_update").point_at_current()
+        require("tajbanana.kotlin_update").warn_if_shadowed()
 
         require("kotlin").setup({
             -- kotlin-lsp (v261+; this machine runs 263) only emits inlay hints
